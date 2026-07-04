@@ -77,7 +77,7 @@ A modern, feature-rich Android event management application built with Jetpack C
 ## 📁 Project Structure
 
 ```
-app/src/main/java/com/eventapp/intraview/
+app/src/main/java/com/eventapp/lumen/
 ├── EventApplication.kt         # Application class with Hilt
 ├── MainActivity.kt             # Main activity with Compose
 │
@@ -184,7 +184,7 @@ app/src/main/java/com/eventapp/intraview/
 
 1. Create a new Firebase project at [Firebase Console](https://console.firebase.google.com/)
 2. Add Android app to Firebase project
-   - Package name: `com.eventapp.intraview`
+   - Package name: `com.eventapp.lumen`
    - Download `google-services.json` and place in `app/` directory
 3. Enable Firebase services:
    - **Authentication**: Enable Google Sign-In

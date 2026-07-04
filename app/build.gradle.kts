@@ -12,11 +12,11 @@ kotlin {
 }
 
 android {
-    namespace = "com.eventapp.intraview"
+    namespace = "com.eventapp.lumen"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.eventapp.intraview"
+        applicationId = "com.eventapp.lumen"
         minSdk = 23
         targetSdk = 34
         versionCode = 1
