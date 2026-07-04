@@ -1,0 +1,113 @@
+@startuml Lumen ER Diagram
+!define ENTITY #E1BEE7
+!define PRIMARY_KEY #9C27B0
+!define FOREIGN_KEY #7C4DFF
+
+skinparam class {
+    BackgroundColor ENTITY
+    BorderColor #7B1FA2
+    ArrowColor #7B1FA2
+    AttributeFontColor #212121
+    AttributeIconSize 0
+}
+
+entity "User" as user {
+    * userId : String <<PK>>
+    --
+    email : String
+    displayName : String
+    photoUrl : String
+    bio : String
+    instagramHandle : String
+    twitterHandle : String
+    pinterestHandle : String
+    tiktokHandle : String
+    youtubeHandle : String
+    createdAt : Timestamp
+}
+
+entity "Event" as event {
+    * eventId : String <<PK>>
+    --
+    * hostId : String <<FK>>
+    name : String
+    description : String
+    date : Timestamp
+    location : String
+    latitude : Double
+    longitude : Double
+    durationMinutes : Integer
+    backgroundImageUrl : String
+    inviteCode : String
+    guestIds : List<String>
+    pendingGuestIds : List<String>
+    photoCount : Integer
+    playlistUrls : List<String>
+    musicPlaylistUrl : String
+    sharedAlbumUrl : String
+    maxGuests : Integer
+    isPublic : Boolean
+    isCancelled : Boolean
+    showPhotosToGuests : Boolean
+    showPlaylistsToGuests : Boolean
+    createdAt : Timestamp
+    updatedAt : Timestamp
+}
+
+entity "Invitation" as invitation {
+    * invitationId : String <<PK>>
+    --
+    id format : eventId_userId
+    * eventId : String <<FK>>
+    * userId : String <<FK>>
+    userName : String
+    userEmail : String
+    userPhotoUrl : String
+    status : InvitationStatus
+    qrToken : String
+    checkedIn : Boolean
+    checkedInAt : Timestamp
+    createdAt : Timestamp
+}
+
+entity "PendingGuest" as pendingGuest {
+    * pendingGuestId : String <<PK>>
+    --
+    id format : eventId_userId
+    * eventId : String <<FK>>
+    * userId : String <<FK>>
+    userName : String
+    userEmail : String
+    userPhotoUrl : String
+    requestedAt : Timestamp
+}
+
+entity "Photo" as photo {
+    * photoId : String <<PK>>
+    --
+    * eventId : String <<FK>>
+    * userId : String <<FK>>
+    userName : String
+    userPhotoUrl : String
+    imageUrl : String
+    thumbnailUrl : String
+    uploadedAt : Timestamp
+}
+
+enum "InvitationStatus" as invitationStatus {
+    PENDING
+    ACCEPTED
+    DECLINED
+}
+
+' Relationships
+user "1" -- "0..*" event : hosts >
+event "1" -- "0..*" invitation : has >
+user "1" -- "0..*" invitation : receives >
+event "1" -- "0..*" pendingGuest : has pending >
+user "1" -- "0..*" pendingGuest : requests to join >
+event "1" -- "0..*" photo : has >
+user "1" -- "0..*" photo : uploads >
+invitation "*" -- "1" invitationStatus : has >
+
+@enduml

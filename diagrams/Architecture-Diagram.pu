@@ -1,0 +1,111 @@
+@startuml Lumen Architecture Diagram
+!define PRIMARY #9C27B0
+!define SECONDARY #7C4DFF
+!define ACCENT #E1BEE7
+!define UI_LAYER #BBDEFB
+!define VIEWMODEL_LAYER #C8E6C9
+!define REPOSITORY_LAYER #FFECB3
+!define DATA_LAYER #FFCCBC
+!define EXTERNAL_LAYER #D1C4E9
+
+skinparam component {
+    BorderColor #212121
+    FontColor #212121
+    BackgroundColor WHITE
+    ArrowColor #212121
+}
+
+skinparam package {
+    BorderColor PRIMARY
+    FontColor #212121
+}
+
+package "UI Layer" as ui #UI_LAYER {
+    [Screens] as screens
+    [Composable Components] as components
+    [Navigation] as navigation
+}
+
+package "ViewModel Layer" as vm #VIEWMODEL_LAYER {
+    [AuthViewModel] as authVM
+    [HomeViewModel] as homeVM
+    [EventDetailViewModel] as eventDetailVM
+    [CreateEventViewModel] as createEventVM
+    [PhotoViewModel] as photoVM
+    [QRViewModel] as qrVM
+    [PlaylistViewModel] as playlistVM
+    [ProfileViewModel] as profileVM
+}
+
+package "Repository Layer" as repo #REPOSITORY_LAYER {
+    [AuthRepository] as authRepo
+    [EventRepository] as eventRepo
+    [InvitationRepository] as invitationRepo
+    [PendingGuestRepository] as pendingRepo
+    [PhotoRepository] as photoRepo
+    [UserRepository] as userRepo
+}
+
+package "Model Layer" as model #DATA_LAYER {
+    [Event] as event
+    [User] as user
+    [Invitation] as invitation
+    [PendingGuest] as pendingGuest
+    [Photo] as photo
+}
+
+package "External Services" as external #EXTERNAL_LAYER {
+    [Firebase Auth] as firebaseAuth
+    [Firebase Firestore] as firestore
+    [Firebase Storage] as storage
+    [Firestore Rules] as firestoreRules
+    [Storage Rules] as storageRules
+    [Google Maps API] as maps
+    [QR Code Generation] as qrGen
+    [Camera API] as camera
+}
+
+' Dependency relationships
+ui --> vm : uses
+vm --> repo : uses
+repo --> model : manipulates
+repo --> external : interacts with
+
+' More specific relationships
+screens --> components : contains
+navigation --> screens : manages
+homeVM --> authRepo : authenticates
+eventDetailVM --> eventRepo : fetches/updates events
+eventDetailVM --> invitationRepo : manages invitations
+eventDetailVM --> pendingRepo : manages pending guests
+photoVM --> photoRepo : manages photos
+qrVM --> invitationRepo : handles QR check-ins
+profileVM --> userRepo : manages user profile
+
+authRepo --> firebaseAuth : authenticates
+eventRepo --> firestore : stores/retrieves events
+invitationRepo --> firestore : invitations/check-in
+pendingRepo --> firestore : join requests
+photoRepo --> storage : stores images
+photoRepo --> firestore : stores metadata
+firestoreRules --> firestore : authorizes reads/writes
+storageRules --> storage : authorizes files
+components --> maps : displays maps
+qrVM --> qrGen : generates QR codes
+photoVM --> camera : accesses camera
+
+' Add Dagger/Hilt dependency injection
+note "Dependency Injection with Dagger Hilt" as diNote
+vm .. diNote
+repo .. diNote
+
+note "MVVM Architecture" as mvvmNote
+mvvmNote .. ui
+mvvmNote .. vm
+mvvmNote .. model
+
+note "Firebase rules are the backend authorization boundary" as securityNote
+securityNote .. firestoreRules
+securityNote .. storageRules
+
+@enduml

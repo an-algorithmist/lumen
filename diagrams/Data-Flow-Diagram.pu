@@ -1,0 +1,75 @@
+@startuml Lumen Photo Upload Data Flow Diagram
+!define PRIMARY #9C27B0
+!define SECONDARY #7C4DFF
+!define ACCENT #E1BEE7
+!define PROCESS_BG #E1BEE7
+!define STORAGE_BG #BBDEFB
+!define EXTERNAL_BG #C8E6C9
+
+skinparam rectangle {
+    BackgroundColor PROCESS_BG
+    BorderColor PRIMARY
+    RoundCorner 20
+}
+
+skinparam database {
+    BackgroundColor STORAGE_BG
+    BorderColor #0D47A1
+}
+
+skinparam actor {
+    BackgroundColor ACCENT
+    BorderColor PRIMARY
+}
+
+skinparam cloud {
+    BackgroundColor EXTERNAL_BG
+    BorderColor #1B5E20
+}
+
+skinparam arrow {
+    Color PRIMARY
+    FontColor #212121
+}
+
+' External Entities
+actor "User" as user
+cloud "Device Storage" as device
+cloud "Firebase Storage" as firebaseStorage
+database "Firebase Firestore" as firestore
+
+' Processes
+rectangle "PhotoGalleryScreen" as photoScreen {
+    rectangle "Image Picker" as imagePicker
+}
+rectangle "PhotoViewModel" as photoVM
+rectangle "PhotoRepository" as photoRepo
+rectangle "ImageCompressor" as imageCompressor
+rectangle "EventRepository" as eventRepo
+
+' Data Flows
+user -> photoScreen : Select "Upload Photo"
+photoScreen -> imagePicker : Launch Picker
+imagePicker -> device : Request Image Access
+device -> imagePicker : Return Image Uri
+imagePicker -> photoVM : imageUri
+photoVM -> photoRepo : uploadPhoto(eventId, imageUri, user)
+photoRepo -> imageCompressor : compressImage(context, uri)
+
+imageCompressor -> imageCompressor : Calculate Sample Size
+imageCompressor -> imageCompressor : Fix EXIF Rotation
+imageCompressor -> imageCompressor : Scale If Needed
+imageCompressor -> photoRepo : compressed file
+
+photoRepo -> firebaseStorage : putFile(compressedFile)
+firebaseStorage -> photoRepo : downloadUrl
+photoRepo -> firestore : Create Photo Document
+firestore -> photoRepo : success
+photoRepo -> photoVM : Result.Success(photo)
+photoVM -> eventRepo : incrementPhotoCount(eventId)
+eventRepo -> firestore : Update Event Document
+firestore -> eventRepo : success
+photoVM -> photoScreen : Update UI with success
+photoScreen -> user : Display new photo in grid
+
+@enduml
