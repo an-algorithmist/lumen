@@ -178,24 +178,12 @@ class HomeViewModel @Inject constructor(
         
         Log.d(TAG, "Guest limit check passed: $currentGuestCount/${maxGuests ?: "No Limit"} guests")
         
-        // Add user to pending guest list instead of directly adding to event
-        Log.d(TAG, "Adding user to pending guest list for approval")
-        val addPendingResult = eventRepository.addPendingGuest(event.eventId, userId)
-        
-        if (addPendingResult is com.eventapp.lumen.util.Result.Error) {
-            Log.e(TAG, "Failed to add user to pending list: ${addPendingResult.message}")
-            _error.value = addPendingResult.message
-            _isJoiningEvent.value = false
-            return null
-        }
-        
-        // Create pending guest record with user info
-        Log.d(TAG, "Creating pending guest record")
+        Log.d(TAG, "Creating pending guest request")
         val pendingGuestResult = pendingGuestRepository.createPendingGuest(event.eventId, userId)
         
         if (pendingGuestResult is com.eventapp.lumen.util.Result.Error) {
             Log.e(TAG, "Failed to create pending guest: ${pendingGuestResult.message}")
-            _error.value = "Failed to create join request: ${pendingGuestResult.message}"
+            _error.value = pendingGuestResult.message
             _isJoiningEvent.value = false
             return null
         }
@@ -215,5 +203,4 @@ class HomeViewModel @Inject constructor(
         authRepository.signOut(context)
     }
 }
-
 

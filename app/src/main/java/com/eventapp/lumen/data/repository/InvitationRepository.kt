@@ -1,5 +1,6 @@
 package com.eventapp.lumen.data.repository
 
+import com.eventapp.lumen.data.model.Event
 import com.eventapp.lumen.data.model.Invitation
 import com.eventapp.lumen.data.model.InvitationStatus
 import com.eventapp.lumen.util.Constants
@@ -23,39 +24,86 @@ class InvitationRepository @Inject constructor(
 ) {
     private val currentUserId: String
         get() = auth.currentUser?.uid ?: throw IllegalStateException("User not authenticated")
+
+    private fun invitationDocumentId(eventId: String, userId: String): String {
+        return "${eventId}_$userId"
+    }
     
-    suspend fun createInvitation(eventId: String, userId: String): Result<Invitation> {
+    suspend fun approvePendingGuest(eventId: String, userId: String): Result<Invitation> {
         return try {
-            // Fetch user information
-            val userDoc = firestore.collection(Constants.COLLECTION_USERS)
-                .document(userId)
-                .get()
-                .await()
-            
-            val userName = userDoc.getString("displayName") ?: ""
-            val userEmail = userDoc.getString("email") ?: ""
-            val userPhotoUrl = userDoc.getString("photoUrl") ?: ""
-            
-            val invitationRef = firestore.collection(Constants.COLLECTION_INVITATIONS).document()
-            
-            val invitation = Invitation(
-                invitationId = invitationRef.id,
-                eventId = eventId,
-                userId = userId,
-                userName = userName,
-                userEmail = userEmail,
-                userPhotoUrl = userPhotoUrl,
-                status = InvitationStatus.PENDING,
-                qrToken = InviteCodeGenerator.generateQRToken(),
-                checkedIn = false,
-                checkedInAt = null,
-                createdAt = Timestamp.now()
-            )
-            
-            invitationRef.set(invitation).await()
+            val invitationId = invitationDocumentId(eventId, userId)
+            val eventRef = firestore.collection(Constants.COLLECTION_EVENTS).document(eventId)
+            val userRef = firestore.collection(Constants.COLLECTION_USERS).document(userId)
+            val invitationRef = firestore.collection(Constants.COLLECTION_INVITATIONS)
+                .document(invitationId)
+            val pendingGuestRef = firestore.collection(Constants.COLLECTION_PENDING_GUESTS)
+                .document("${eventId}_$userId")
+            val qrToken = InviteCodeGenerator.generateQRToken()
+
+            val invitation = firestore.runTransaction { transaction ->
+                val event = transaction.get(eventRef).toObject(Event::class.java)
+                    ?: throw IllegalStateException("Event not found")
+                val userDoc = transaction.get(userRef)
+                val invitationDoc = transaction.get(invitationRef)
+                val pendingGuestDoc = transaction.get(pendingGuestRef)
+
+                if (event.hostId != currentUserId) {
+                    throw IllegalStateException("Only the event host can approve guests")
+                }
+
+                if (invitationDoc.exists()) {
+                    val existingInvitation = invitationDoc.toObject(Invitation::class.java)
+                        ?: throw IllegalStateException("Invitation could not be read")
+                    transaction.update(
+                        eventRef,
+                        mapOf(
+                            "pendingGuestIds" to FieldValue.arrayRemove(userId),
+                            "guestIds" to FieldValue.arrayUnion(userId),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                    transaction.delete(pendingGuestRef)
+                    return@runTransaction existingInvitation
+                }
+
+                if (!event.pendingGuestIds.contains(userId) && !pendingGuestDoc.exists()) {
+                    throw IllegalStateException("Guest does not have a pending request")
+                }
+
+                if (event.maxGuests != null && event.guestIds.size >= event.maxGuests) {
+                    throw IllegalStateException("Event is full")
+                }
+
+                val invitation = Invitation(
+                    invitationId = invitationId,
+                    eventId = eventId,
+                    userId = userId,
+                    userName = userDoc.getString("displayName") ?: "",
+                    userEmail = userDoc.getString("email") ?: "",
+                    userPhotoUrl = userDoc.getString("photoUrl") ?: "",
+                    status = InvitationStatus.PENDING,
+                    qrToken = qrToken,
+                    checkedIn = false,
+                    checkedInAt = null,
+                    createdAt = Timestamp.now()
+                )
+
+                transaction.update(
+                    eventRef,
+                    mapOf(
+                        "pendingGuestIds" to FieldValue.arrayRemove(userId),
+                        "guestIds" to FieldValue.arrayUnion(userId),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                transaction.set(invitationRef, invitation)
+                transaction.delete(pendingGuestRef)
+                invitation
+            }.await()
+
             Result.Success(invitation)
         } catch (e: Exception) {
-            Result.Error(e.message ?: "Failed to create invitation")
+            Result.Error(e.message ?: "Failed to approve pending guest")
         }
     }
     
@@ -96,6 +144,15 @@ class InvitationRepository @Inject constructor(
     
     suspend fun getInvitationForUserAndEvent(userId: String, eventId: String): Invitation? {
         return try {
+            val doc = firestore.collection(Constants.COLLECTION_INVITATIONS)
+                .document(invitationDocumentId(eventId, userId))
+                .get()
+                .await()
+
+            if (doc.exists()) {
+                return doc.toObject(Invitation::class.java)
+            }
+
             val result = firestore.collection(Constants.COLLECTION_INVITATIONS)
                 .whereEqualTo("userId", userId)
                 .whereEqualTo("eventId", eventId)
@@ -163,5 +220,3 @@ class InvitationRepository @Inject constructor(
         return getInvitationForUserAndEvent(currentUserId, eventId)
     }
 }
-
-

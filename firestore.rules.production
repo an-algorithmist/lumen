@@ -2,79 +2,361 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    
-    // Helper functions
     function isSignedIn() {
       return request.auth != null;
     }
-    
-    function isOwner(userId) {
+
+    function isSelf(userId) {
       return isSignedIn() && request.auth.uid == userId;
     }
-    
-    // Users collection
-    // Users can read any user profile, but only write their own
+
+    function eventPath(eventId) {
+      return /databases/$(database)/documents/events/$(eventId);
+    }
+
+    function eventExists(eventId) {
+      return exists(eventPath(eventId));
+    }
+
+    function eventData(eventId) {
+      return get(eventPath(eventId)).data;
+    }
+
+    function eventAfterData(eventId) {
+      return getAfter(eventPath(eventId)).data;
+    }
+
+    function pendingGuestPath(eventId, userId) {
+      return /databases/$(database)/documents/pending_guests/$(eventId + '_' + userId);
+    }
+
+    function eventHost(eventId) {
+      return isSignedIn() &&
+        eventExists(eventId) &&
+        eventData(eventId).hostId == request.auth.uid;
+    }
+
+    function eventGuest(eventId) {
+      return isSignedIn() &&
+        eventExists(eventId) &&
+        request.auth.uid in eventData(eventId).guestIds;
+    }
+
+    function eventPendingGuest(eventId) {
+      return isSignedIn() &&
+        eventExists(eventId) &&
+        request.auth.uid in eventData(eventId).pendingGuestIds;
+    }
+
+    function eventMember(eventId) {
+      return eventHost(eventId) || eventGuest(eventId);
+    }
+
+    function validEventCreate() {
+      return isSignedIn()
+        && request.resource.data.keys().hasOnly([
+          'eventId',
+          'hostId',
+          'name',
+          'description',
+          'date',
+          'location',
+          'latitude',
+          'longitude',
+          'durationMinutes',
+          'backgroundImageUrl',
+          'inviteCode',
+          'guestIds',
+          'pendingGuestIds',
+          'photoCount',
+          'playlistUrls',
+          'musicPlaylistUrl',
+          'sharedAlbumUrl',
+          'maxGuests',
+          'isPublic',
+          'isCancelled',
+          'showPhotosToGuests',
+          'showPlaylistsToGuests',
+          'createdAt',
+          'updatedAt'
+        ])
+        && request.resource.data.hostId == request.auth.uid
+        && request.resource.data.guestIds == []
+        && request.resource.data.pendingGuestIds == []
+        && request.resource.data.photoCount == 0
+        && request.resource.data.playlistUrls == []
+        && request.resource.data.inviteCode is string
+        && request.resource.data.inviteCode.size() == 6
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 120
+        && request.resource.data.location is string
+        && request.resource.data.location.size() > 0
+        && request.resource.data.location.size() <= 300
+        && request.resource.data.description is string
+        && request.resource.data.description.size() <= 2000
+        && request.resource.data.durationMinutes is int
+        && request.resource.data.durationMinutes > 0
+        && request.resource.data.durationMinutes <= 1440
+        && (!('maxGuests' in request.resource.data) ||
+          request.resource.data.maxGuests == null ||
+          (request.resource.data.maxGuests is int &&
+            request.resource.data.maxGuests >= 0 &&
+            request.resource.data.maxGuests <= 500));
+    }
+
+    function eventImmutableFieldsUnchanged() {
+      return request.resource.data.eventId == resource.data.eventId
+        && request.resource.data.hostId == resource.data.hostId
+        && request.resource.data.inviteCode == resource.data.inviteCode
+        && request.resource.data.createdAt == resource.data.createdAt;
+    }
+
+    function hostEventUpdate() {
+      return resource.data.hostId == request.auth.uid
+        && eventImmutableFieldsUnchanged()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'name',
+          'description',
+          'date',
+          'location',
+          'latitude',
+          'longitude',
+          'durationMinutes',
+          'backgroundImageUrl',
+          'guestIds',
+          'pendingGuestIds',
+          'photoCount',
+          'playlistUrls',
+          'musicPlaylistUrl',
+          'sharedAlbumUrl',
+          'maxGuests',
+          'isPublic',
+          'isCancelled',
+          'showPhotosToGuests',
+          'showPlaylistsToGuests',
+          'updatedAt'
+        ])
+        && (!request.resource.data.keys().hasAny(['maxGuests']) ||
+          request.resource.data.maxGuests == null ||
+          (request.resource.data.maxGuests is int &&
+            request.resource.data.maxGuests >= 0 &&
+            request.resource.data.maxGuests <= 500));
+    }
+
+    function guestPlaylistUpdate() {
+      return request.auth.uid in resource.data.guestIds
+        && resource.data.showPlaylistsToGuests == true
+        && eventImmutableFieldsUnchanged()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'playlistUrls',
+          'updatedAt'
+        ])
+        && request.resource.data.playlistUrls.size() <= 100;
+    }
+
+    function memberPhotoCountIncrement() {
+      return (request.auth.uid == resource.data.hostId ||
+          request.auth.uid in resource.data.guestIds)
+        && eventImmutableFieldsUnchanged()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'photoCount',
+          'updatedAt'
+        ])
+        && request.resource.data.photoCount == resource.data.photoCount + 1;
+    }
+
+    function selfJoinRequestUpdate() {
+      return request.auth.uid != resource.data.hostId
+        && !(request.auth.uid in resource.data.guestIds)
+        && !(request.auth.uid in resource.data.pendingGuestIds)
+        && request.auth.uid in request.resource.data.pendingGuestIds
+        && request.resource.data.guestIds == resource.data.guestIds
+        && eventImmutableFieldsUnchanged()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'pendingGuestIds',
+          'updatedAt'
+        ])
+        && existsAfter(pendingGuestPath(resource.data.eventId, request.auth.uid))
+        && (resource.data.maxGuests == null ||
+          resource.data.guestIds.size() < resource.data.maxGuests);
+    }
+
+    function validInvitationCreate() {
+      return isSignedIn()
+        && eventHost(request.resource.data.eventId)
+        && request.resource.data.keys().hasOnly([
+          'invitationId',
+          'eventId',
+          'userId',
+          'userName',
+          'userEmail',
+          'userPhotoUrl',
+          'status',
+          'qrToken',
+          'checkedIn',
+          'checkedInAt',
+          'createdAt'
+        ])
+        && request.resource.data.userId is string
+        && request.resource.data.invitationId ==
+          request.resource.data.eventId + '_' + request.resource.data.userId
+        && request.resource.data.userId in eventAfterData(request.resource.data.eventId).guestIds
+        && request.resource.data.status == 'PENDING'
+        && request.resource.data.qrToken is string
+        && request.resource.data.qrToken.size() >= 32
+        && request.resource.data.checkedIn == false
+        && request.resource.data.checkedInAt == null;
+    }
+
+    function hostCheckInUpdate() {
+      return eventHost(resource.data.eventId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'checkedIn',
+          'checkedInAt'
+        ])
+        && resource.data.checkedIn == false
+        && request.resource.data.checkedIn == true;
+    }
+
+    function guestStatusUpdate() {
+      return isSelf(resource.data.userId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status'
+        ])
+        && request.resource.data.status in ['ACCEPTED', 'DECLINED'];
+    }
+
+    function validPendingGuestCreate() {
+      return isSignedIn()
+        && request.resource.data.keys().hasOnly([
+          'pendingGuestId',
+          'eventId',
+          'userId',
+          'userName',
+          'userEmail',
+          'userPhotoUrl',
+          'requestedAt'
+        ])
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.pendingGuestId ==
+          request.resource.data.eventId + '_' + request.auth.uid
+        && eventExists(request.resource.data.eventId)
+        && request.auth.uid != eventAfterData(request.resource.data.eventId).hostId
+        && !(request.auth.uid in eventAfterData(request.resource.data.eventId).guestIds)
+        && request.auth.uid in eventAfterData(request.resource.data.eventId).pendingGuestIds
+        && (eventAfterData(request.resource.data.eventId).maxGuests == null ||
+          eventAfterData(request.resource.data.eventId).guestIds.size() <
+            eventAfterData(request.resource.data.eventId).maxGuests);
+    }
+
+    function validPhotoCreate() {
+      return isSignedIn()
+        && request.resource.data.keys().hasOnly([
+          'photoId',
+          'eventId',
+          'userId',
+          'userName',
+          'userPhotoUrl',
+          'imageUrl',
+          'thumbnailUrl',
+          'uploadedAt'
+        ])
+        && request.resource.data.userId == request.auth.uid
+        && eventMember(request.resource.data.eventId)
+        && (eventHost(request.resource.data.eventId) ||
+          eventData(request.resource.data.eventId).showPhotosToGuests == true)
+        && request.resource.data.imageUrl is string
+        && request.resource.data.thumbnailUrl is string;
+    }
+
     match /users/{userId} {
       allow read: if isSignedIn();
-      allow write: if isOwner(userId);
+      allow create, update: if isSelf(userId)
+        && request.resource.data.userId == userId
+        && request.resource.data.keys().hasOnly([
+          'userId',
+          'email',
+          'displayName',
+          'photoUrl',
+          'bio',
+          'instagramHandle',
+          'twitterHandle',
+          'pinterestHandle',
+          'tiktokHandle',
+          'youtubeHandle',
+          'createdAt'
+        ]);
+      allow delete: if false;
     }
-    
-    // Events collection
+
     match /events/{eventId} {
-      // Anyone signed in can read events
-      allow read: if isSignedIn();
-      
-      // Anyone signed in can create an event
-      allow create: if isSignedIn() 
-        && request.resource.data.hostId == request.auth.uid;
-      
-      // Event host or guests can update
-      allow update: if isSignedIn() && (
+      allow get: if isSignedIn() && (
+        resource.data.isPublic == true ||
         resource.data.hostId == request.auth.uid ||
-        request.auth.uid in resource.data.guestIds
+        request.auth.uid in resource.data.guestIds ||
+        request.auth.uid in resource.data.pendingGuestIds
       );
-      
-      // Only the host can delete
-      allow delete: if isSignedIn() 
-        && resource.data.hostId == request.auth.uid;
+
+      allow list: if isSignedIn() && (
+        resource.data.isPublic == true ||
+        resource.data.hostId == request.auth.uid ||
+        request.auth.uid in resource.data.guestIds ||
+        request.auth.uid in resource.data.pendingGuestIds ||
+        request.query.limit <= 1
+      );
+      allow create: if validEventCreate()
+        && request.resource.data.eventId == eventId;
+      allow update: if isSignedIn() && (
+        hostEventUpdate() ||
+        guestPlaylistUpdate() ||
+        memberPhotoCountIncrement() ||
+        selfJoinRequestUpdate()
+      );
+      allow delete: if isSignedIn() && resource.data.hostId == request.auth.uid;
     }
-    
-    // Invitations collection
+
     match /invitations/{invitationId} {
-      // Users can read invitations where they are host or guest
       allow read: if isSignedIn() && (
-        resource.data.hostId == request.auth.uid ||
-        resource.data.guestId == request.auth.uid
+        isSelf(resource.data.userId) ||
+        eventHost(resource.data.eventId)
       );
-      
-      // Event hosts can create invitations
-      allow create: if isSignedIn()
-        && request.resource.data.hostId == request.auth.uid;
-      
-      // Host or guest can update (for RSVP status)
+      allow create: if validInvitationCreate()
+        && request.resource.data.invitationId == invitationId;
       allow update: if isSignedIn() && (
-        resource.data.hostId == request.auth.uid ||
-        resource.data.guestId == request.auth.uid
+        hostCheckInUpdate() ||
+        guestStatusUpdate()
       );
-      
-      // Only host can delete
-      allow delete: if isSignedIn()
-        && resource.data.hostId == request.auth.uid;
+      allow delete: if isSignedIn() && eventHost(resource.data.eventId);
     }
-    
-    // Photos collection
+
+    match /pending_guests/{pendingGuestId} {
+      allow read: if isSignedIn() && (
+        isSelf(resource.data.userId) ||
+        eventHost(resource.data.eventId)
+      );
+      allow create: if validPendingGuestCreate()
+        && request.resource.data.pendingGuestId == pendingGuestId;
+      allow update: if false;
+      allow delete: if isSignedIn() && (
+        isSelf(resource.data.userId) ||
+        eventHost(resource.data.eventId)
+      );
+    }
+
     match /photos/{photoId} {
-      // Anyone in the event can read photos
-      allow read: if isSignedIn();
-      
-      // Anyone signed in can upload photos
-      allow create: if isSignedIn()
-        && request.resource.data.uploadedBy == request.auth.uid;
-      
-      // Only the uploader can delete their photos
-      allow delete: if isSignedIn()
-        && resource.data.uploadedBy == request.auth.uid;
+      allow read: if isSignedIn() && eventMember(resource.data.eventId);
+      allow create: if validPhotoCreate()
+        && request.resource.data.photoId == photoId;
+      allow update: if false;
+      allow delete: if isSignedIn() && (
+        isSelf(resource.data.userId) ||
+        eventHost(resource.data.eventId)
+      );
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
     }
   }
 }
-

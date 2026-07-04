@@ -180,27 +180,17 @@ class EventDetailViewModel @Inject constructor(
             try {
                 Log.d(TAG, "Approving guest: ${pendingGuest.userName}")
                 
-                // Approve the guest (moves from pending to approved in Event)
-                val approveResult = eventRepository.approveGuest(event.eventId, pendingGuest.userId)
-                
-                if (approveResult is com.eventapp.lumen.util.Result.Error) {
-                    Log.e(TAG, "Failed to approve guest: ${approveResult.message}")
-                    _error.value = approveResult.message
-                    return@launch
-                }
-                
-                // Create invitation with QR code for the approved guest
-                val invitationResult = invitationRepository.createInvitation(event.eventId, pendingGuest.userId)
+                val invitationResult = invitationRepository.approvePendingGuest(
+                    event.eventId,
+                    pendingGuest.userId
+                )
                 
                 if (invitationResult is com.eventapp.lumen.util.Result.Error) {
                     Log.e(TAG, "Failed to create invitation: ${invitationResult.message}")
-                    _error.value = "Guest approved but failed to create invitation: ${invitationResult.message}"
+                    _error.value = invitationResult.message
                     return@launch
                 }
-                
-                // Delete pending guest record
-                pendingGuestRepository.deletePendingGuest(event.eventId, pendingGuest.userId)
-                
+
                 Log.d(TAG, "Successfully approved guest: ${pendingGuest.userName}")
             } catch (e: Exception) {
                 Log.e(TAG, "Error approving guest: ${e.message}", e)
@@ -215,18 +205,17 @@ class EventDetailViewModel @Inject constructor(
             try {
                 Log.d(TAG, "Rejecting guest: ${pendingGuest.userName}")
                 
-                // Reject the guest (removes from pending list in Event)
-                val rejectResult = eventRepository.rejectGuest(event.eventId, pendingGuest.userId)
+                val rejectResult = pendingGuestRepository.rejectPendingGuest(
+                    event.eventId,
+                    pendingGuest.userId
+                )
                 
                 if (rejectResult is com.eventapp.lumen.util.Result.Error) {
                     Log.e(TAG, "Failed to reject guest: ${rejectResult.message}")
                     _error.value = rejectResult.message
                     return@launch
                 }
-                
-                // Delete pending guest record
-                pendingGuestRepository.deletePendingGuest(event.eventId, pendingGuest.userId)
-                
+
                 Log.d(TAG, "Successfully rejected guest: ${pendingGuest.userName}")
             } catch (e: Exception) {
                 Log.e(TAG, "Error rejecting guest: ${e.message}", e)
@@ -235,5 +224,4 @@ class EventDetailViewModel @Inject constructor(
         }
     }
 }
-
 
