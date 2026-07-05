@@ -155,9 +155,11 @@ Firebase setup:
 5. Create the default Cloud Firestore database.
 6. Enable Firebase Storage.
 7. Add SHA-1/SHA-256 fingerprints for Google sign-in.
-8. Replace `YOUR_GOOGLE_MAPS_API_KEY` in `app/src/main/AndroidManifest.xml` or move it to a Gradle manifest placeholder before production.
+8. Add your Maps key to ignored local config: `MAPS_API_KEY=your_key_here` in `local.properties`, or export `MAPS_API_KEY` in CI.
 
 `app/google-services.json.example` is intentionally kept as a placeholder template. The real `app/google-services.json` is local config and must be regenerated for `com.eventapp.lumen`; the old `com.eventapp.intraview` Firebase Android app registration will not match this package.
+
+Restrict the Maps API key in Google Cloud Console to Android package `com.eventapp.lumen` and the app SHA-1 certificate fingerprint. Do not commit real API keys.
 
 Build:
 
