@@ -1,0 +1,88 @@
+@startuml Lumen Event Creation and Guest Joining Sequence
+!define PRIMARY #9C27B0
+!define SECONDARY #7C4DFF
+!define ACCENT #E1BEE7
+
+skinparam sequence {
+    ArrowColor PRIMARY
+    LifeLineBorderColor PRIMARY
+    LifeLineBackgroundColor ACCENT
+    ParticipantBorderColor PRIMARY
+    ParticipantBackgroundColor ACCENT
+    ParticipantFontColor #212121
+}
+
+actor "Host" as host
+actor "Guest" as guest
+participant "CreateEventScreen" as createScreen
+participant "CreateEventViewModel" as createVM
+participant "EventRepository" as eventRepo
+participant "HomeScreen" as homeScreen
+participant "HomeViewModel" as homeVM
+participant "PendingGuestRepository" as pendingRepo
+participant "Firebase\nFirestore" as firestore
+
+== Event Creation ==
+
+host -> createScreen: Fill event details
+createScreen -> createVM: createEvent()
+activate createVM
+createVM -> eventRepo: createEvent(...)
+activate eventRepo
+eventRepo -> firestore: set(event)
+firestore --> eventRepo: success
+eventRepo --> createVM: Result.Success(event)
+deactivate eventRepo
+createVM --> createScreen: createdEventId
+deactivate createVM
+createScreen -> host: Navigate to EventDetailScreen
+
+== Guest Joining Event ==
+
+guest -> homeScreen: Enter invite code
+homeScreen -> homeVM: joinEventWithCode()
+activate homeVM
+homeVM -> eventRepo: findEventByInviteCode(code)
+activate eventRepo
+eventRepo -> firestore: query events by inviteCode
+firestore --> eventRepo: event
+eventRepo --> homeVM: event
+deactivate eventRepo
+
+homeVM -> homeVM: Check if already a guest
+homeVM -> homeVM: Check existing invitation/request
+homeVM -> eventRepo: addPendingGuest(eventId, userId)
+activate eventRepo
+eventRepo -> firestore: transaction\nvalidate capacity + duplicates\narrayUnion pendingGuestIds
+firestore --> eventRepo: transaction complete
+eventRepo --> homeVM: Result.Success
+deactivate eventRepo
+
+homeVM -> pendingRepo: createPendingGuest(eventId, userId)
+activate pendingRepo
+pendingRepo -> firestore: set pending_guests/{eventId_userId}
+firestore --> pendingRepo: success
+pendingRepo --> homeVM: Result.Success
+deactivate pendingRepo
+
+homeVM --> homeScreen: "Join request sent!"
+deactivate homeVM
+homeScreen -> guest: Show success message
+
+== Host Approves Guest ==
+
+host -> eventRepo: approveGuest(eventId, guestId)
+activate eventRepo
+eventRepo -> firestore: transaction
+note right: Validate pending request\nValidate capacity\nRemove from pendingGuestIds\nAdd to guestIds
+firestore --> eventRepo: transaction complete
+eventRepo --> host: Success
+deactivate eventRepo
+
+host -> pendingRepo: deletePendingGuest(eventId, guestId)
+pendingRepo -> firestore: delete pending_guests/{eventId_userId}
+
+host -> firestore: create invitations/{eventId_userId}
+note right: Created by InvitationRepository\nIncludes QR token
+
+@enduml

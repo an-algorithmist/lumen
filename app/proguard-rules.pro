@@ -7,6 +7,6 @@
 -keep class com.google.android.gms.** { *; }
 
 # Keep data models
--keep class com.eventapp.intraview.data.model.** { *; }
+-keep class com.eventapp.lumen.data.model.** { *; }
 
 

@@ -1,14 +1,63 @@
 rules_version = '2';
+
 service firebase.storage {
   match /b/{bucket}/o {
-    match /events/{eventId}/{allPaths=**} {
-      // Allow authenticated users to read and write photos in events they're part of
-      // Note: In production, you'd want to verify event membership via Firestore
-      allow read: if request.auth != null;
-      allow write: if request.auth != null;
-      allow delete: if request.auth != null;
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function eventPath(eventId) {
+      return /databases/(default)/documents/events/$(eventId);
+    }
+
+    function eventExists(eventId) {
+      return firestore.exists(eventPath(eventId));
+    }
+
+    function eventData(eventId) {
+      return firestore.get(eventPath(eventId)).data;
+    }
+
+    function eventHost(eventId) {
+      return isSignedIn() &&
+        eventExists(eventId) &&
+        eventData(eventId).hostId == request.auth.uid;
+    }
+
+    function eventGuest(eventId) {
+      return isSignedIn() &&
+        eventExists(eventId) &&
+        request.auth.uid in eventData(eventId).guestIds;
+    }
+
+    function eventMember(eventId) {
+      return eventHost(eventId) || eventGuest(eventId);
+    }
+
+    function validImageUpload(maxBytes) {
+      return request.resource != null
+        && request.resource.size <= maxBytes
+        && request.resource.contentType.matches('image/.*');
+    }
+
+    match /events/{eventId}/{fileName} {
+      allow read: if eventMember(eventId);
+      allow write: if eventMember(eventId)
+        && (eventHost(eventId) || eventData(eventId).showPhotosToGuests == true)
+        && validImageUpload(10 * 1024 * 1024);
+      allow delete: if eventHost(eventId);
+    }
+
+    match /profile_images/{userId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn()
+        && request.auth.uid == userId
+        && validImageUpload(5 * 1024 * 1024);
+      allow delete: if isSignedIn() && request.auth.uid == userId;
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
     }
   }
 }
-
-
