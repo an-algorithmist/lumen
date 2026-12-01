@@ -20,11 +20,16 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      # Use an installed Gradle at the pinned version; the wrapper jar in the repo
+      # is never executed here, so its checksum validation is skipped.
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.4.1"
+          validate-wrappers: false
       - name: Use the example Firebase config
         run: cp app/google-services.json.example app/google-services.json
       - name: Build debug APK
-        run: ./gradlew assembleDebug --no-daemon
+        run: gradle assembleDebug --no-daemon
 
   firebase-rules:
     runs-on: ubuntu-latest
